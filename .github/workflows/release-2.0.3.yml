@@ -1,0 +1,120 @@
+name: Publish 2.0.3
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-2.0.3.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_playback_releases.py
+      - run: python3 tests/test_midiconnect_velocity.py
+  build:
+    needs: tests
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build MIDI++ Release x64
+        run: msbuild "MIDIPlusPlus-1.0.4.R5_Rel\MIDI++.sln" /m /p:Configuration=Release /p:Platform=x64
+
+      - name: Prepare finished package
+        shell: powershell
+        run: |
+          $src = "MIDIPlusPlus-1.0.4.R5_Rel"
+          $exe = Get-ChildItem -Path $src -Recurse -Filter "MIDI++.exe" |
+            Where-Object { $_.FullName -match "x64\\Release" } |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw "MIDI++.exe was not produced."
+          }
+
+          if (-not (Test-Path "$src\config.json")) {
+            throw "config.json was not found."
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist"
+          Copy-Item $exe.FullName "dist\MIDI++.exe"
+          Copy-Item "$src\config.json" "dist\config.json"
+
+          if (Test-Path "$src\HUMANIZER.md") {
+            Copy-Item "$src\HUMANIZER.md" "dist\HUMANIZER.md"
+          }
+
+          if (Test-Path "README.md") {
+            Copy-Item "README.md" "dist\README.md"
+          }
+          if (Test-Path "NOTICE.md") {
+            Copy-Item "NOTICE.md" "dist\NOTICE.md"
+          }
+          if (Test-Path "LICENSE") {
+            Copy-Item "LICENSE" "dist\LICENSE"
+          }
+          if (Test-Path "THIRD_PARTY_NOTICES.md") {
+            Copy-Item "THIRD_PARTY_NOTICES.md" "dist\THIRD_PARTY_NOTICES.md"
+          }
+          if (Test-Path "LICENSES") {
+            Copy-Item "LICENSES" "dist\LICENSES" -Recurse
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist\midi" | Out-Null
+          "Place .mid/.midi files here, or drag MIDI files directly onto MIDI++." |
+            Set-Content "dist\midi\README.txt"
+
+          Write-Host "Package contents:"
+          Get-ChildItem -Path "dist" -Recurse
+
+      - name: Create downloadable release ZIP
+        shell: powershell
+        env:
+          RELEASE_TAG: MIDIPlusPlus-2.0.3
+        run: |
+          $tag = $env:RELEASE_TAG
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            $tag = "MIDIPlusPlus-Custom-Build"
+          }
+
+          $safeTag = $tag -replace '^MIDI\+\+', 'MIDIPlusPlus'
+          $safeTag = $safeTag -replace '[^A-Za-z0-9._-]', '-'
+          $zip = "$safeTag.zip"
+
+          Compress-Archive -Path "dist\*" -DestinationPath $zip -Force
+          "RELEASE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Created $zip"
+
+      - name: Upload finished MIDI++ build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIDIPlusPlus-Custom-Build
+          path: dist
+          if-no-files-found: error
+
+      - name: Publish release 2.0.3
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            Fixes notes remaining held when a delayed playback batch contains both attack and release.
+            Synchronizes transposed key releases and cleans up remaining notes at song end.
+            Loaded-MIDI MidiConnect now follows built-in and custom velocity curves when Velocity is enabled.
+            Velocity off preserves source velocities; note releases always remain zero.
+            Fixes invalid or deleted custom curve selection.
+            Humanizer is unchanged. No new dependencies or background tasks.
+            Exact loudness matching in Magic Piano has not been verified in game.
+            Extract the ZIP, then copy your existing MIDI files into its midi folder.
+        run: |
+          $env:RELEASE_NOTES | Set-Content -Encoding utf8 release-notes.txt
+          gh release create MIDIPlusPlus-2.0.3 "$env:RELEASE_ZIP" --target "${{ github.sha }}" --title "2.0.3" --notes-file release-notes.txt --latest --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { throw "Release publication failed." }
