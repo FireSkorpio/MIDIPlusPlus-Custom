@@ -91,3 +91,10 @@ The shipped **Casual** preset uses:
 - **Midi2Key** remains the physical-MIDI-input feature.
 - **MidiConnect** is the standalone loaded-MIDI output path for Visual Pianos and does not depend on Windows MIDI Services or the virtual MIDI add-on.
 - Velocity-curve and physical-device selection changes no longer reopen MidiConnect as a MIDI input device.
+
+## MidiConnect velocity curve consistency
+
+- Loaded-MIDI MidiConnect playback now follows the selected built-in or custom velocity curve when the Velocity toggle is enabled. It uses the same 32-step selection as keyboard playback, converted to MIDI levels 4–124 and 127.
+- With Velocity disabled, MidiConnect retains the original MIDI velocities. Releases always send zero.
+- Curve selection now clamps to the last valid entry; deleting a selected custom curve safely falls back to Linear Coarse.
+- Humanizer, sustain, physical MIDI input, and keyboard AutoVol handling are unchanged. Different games may still interpret keyboard velocity steps and MIDI velocity differently.

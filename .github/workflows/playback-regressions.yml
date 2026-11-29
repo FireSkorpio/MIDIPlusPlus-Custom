@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test MidiConnect velocity curves
+        run: python3 tests/test_midiconnect_velocity.py
       - name: Test production optimizer and playback dispatch
         run: python3 tests/test_playback_releases.py
   windows-build:
