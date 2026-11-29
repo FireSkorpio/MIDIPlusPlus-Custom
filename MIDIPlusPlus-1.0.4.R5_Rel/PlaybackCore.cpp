@@ -1759,11 +1759,11 @@ std::string VirtualPianoPlayer::getVelocityCurveName(midi::VelocityCurveType cur
 
 void VirtualPianoPlayer::setVelocityCurveIndex(size_t index) {
     auto& cfg = midi::Config::getInstance();
-    size_t mx = 5 + cfg.playback.customVelocityCurves.size();
+    size_t mx = 4 + cfg.playback.customVelocityCurves.size();
     currentVelocityCurveIndex = std::min(index, mx);
 }
 
-std::string VirtualPianoPlayer::getVelocityKey(int targetVelocity) {
+int VirtualPianoPlayer::getVelocityStep(int targetVelocity) const {
     static constexpr std::array<int, 32> builtinCurves[5] = {
         {4,8,12,16,20,24,28,32,36,40,44,48,52,56,60,64,68,72,76,80,84,88,92,96,100,104,108,112,116,120,124,127},
         {2,6,10,14,18,22,26,30,34,38,42,46,50,54,58,62,66,70,74,78,82,86,90,94,98,102,106,110,114,118,122,127},
@@ -1771,15 +1771,31 @@ std::string VirtualPianoPlayer::getVelocityKey(int targetVelocity) {
         {1,2,3,5,7,10,14,19,25,32,40,49,60,72,85,99,115,127,127,127,127,127,127,127,127,127,127,127,127,127,127,127},
         {1,2,4,8,16,24,32,40,48,56,64,72,80,88,96,104,110,115,120,124,126,127,127,127,127,127,127,127,127,127,127,127}
     };
-    static constexpr char velocityKeys[] = "1234567890qwertyuiopasdfghjklzxc";
     const auto& config = midi::Config::getInstance();
-    const auto& velocityTable = (currentVelocityCurveIndex < 5)
-        ? builtinCurves[currentVelocityCurveIndex]
-        : config.playback.customVelocityCurves[currentVelocityCurveIndex - 5].velocityValues;
+    // A custom curve can be deleted while selected; fall back safely.
+    const size_t index = currentVelocityCurveIndex < 5 + config.playback.customVelocityCurves.size()
+        ? currentVelocityCurveIndex : 0;
+    const auto& velocityTable = (index < 5)
+        ? builtinCurves[index]
+        : config.playback.customVelocityCurves[index - 5].velocityValues;
     int idx = 0;
     while (idx < 32 && velocityTable[idx] < targetVelocity)
         ++idx;
-    return std::string(1, velocityKeys[(idx < 32) ? idx : 31]);
+    return std::min(idx, 31);
+}
+
+std::string VirtualPianoPlayer::getVelocityKey(int targetVelocity) {
+    static constexpr char velocityKeys[] = "1234567890qwertyuiopasdfghjklzxc";
+    return std::string(1, velocityKeys[getVelocityStep(targetVelocity)]);
+}
+
+int VirtualPianoPlayer::getMidiConnectVelocity(int velocity) const {
+    if (!enable_velocity_keypress.load(std::memory_order_relaxed))
+        return std::clamp(velocity, 1, 127);
+    // Curves contain INPUT thresholds for the 32 keyboard velocity steps.
+    // Convert the selected step to the corresponding MIDI level; returning
+    // the threshold itself would cancel the curve's effect.
+    return std::min(127, (getVelocityStep(velocity) + 1) * 4);
 }
 
 void VirtualPianoPlayer::toggle_88_key_mode() {
@@ -2323,7 +2339,7 @@ void VirtualPianoPlayer::execute_note_event(const NoteEvent& event) noexcept {
             const int midiNote = note_name_to_midi(event.note);
             if (midiNote >= 0 && midiNote <= 127) {
                 const int velocity = (event.action == EventType::Press)
-                    ? std::clamp(event.velocity, 1, 127)
+                    ? getMidiConnectVelocity(event.velocity)
                     : 0;
                 MidiConnectSendPlaybackNote(midiNote, velocity);
             }

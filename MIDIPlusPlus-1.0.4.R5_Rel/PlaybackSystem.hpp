@@ -231,6 +231,8 @@ public:
     void setVelocityCurveIndex(size_t index);
     std::string getVelocityCurveName(midi::VelocityCurveType curveType);
     std::string getVelocityKey(int targetVelocity);
+    int getVelocityStep(int targetVelocity) const;
+    int getMidiConnectVelocity(int velocity) const;
 
     // Sustain settings
     SustainMode currentSustainMode{ SustainMode::IG };
